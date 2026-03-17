@@ -357,6 +357,7 @@ function App() {
       }
       setStatusMessage("Employee deleted");
       await fetchEmployees();
+	  await fetchDevices(); // recharges aussi les devices 
     } catch (error) {
       setErrors((prev) => [
         ...prev,
