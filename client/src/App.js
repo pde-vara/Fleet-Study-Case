@@ -8,6 +8,7 @@ function App() {
   const [activeTab, setActiveTab] = useState("employees");
   const [employees, setEmployees] = useState([]);
   const [devices, setDevices] = useState([]);
+  const [products, setProducts] = useState([]);
   const [filteredEmployees, setFilteredEmployees] = useState([]);
   const [filteredDevices, setFilteredDevices] = useState([]);
   const [roleFilter, setRoleFilter] = useState("");
@@ -23,11 +24,14 @@ function App() {
   const [errors, setErrors] = useState([]);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [loadingDevices, setLoadingDevices] = useState(false);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [dashboardState, setDashboardState] = useState({
     totalEmployees: 0,
     totalDevices: 0,
     assignedDevices: 0,
   });
+  const [cart, setCart] = useState({});
+  const [orders, setOrders] = useState([]);
   const [ownerNameById, setOwnerNameById] = useState({});
   const [loadingOwnerNames, setLoadingOwnerNames] = useState(false);
   const [lastRefreshAt, setLastRefreshAt] = useState("");
@@ -100,6 +104,8 @@ function App() {
   useEffect(() => {
     fetchEmployees();
     fetchDevices();
+	fetchProducts(); //
+	fetchOrders(); //
   }, []);
 
   useEffect(() => {
@@ -272,6 +278,34 @@ function App() {
     }
   }
 
+  async function fetchProducts() {
+	setLoadingProducts(true);
+	try {
+      const response = await fetch("/api/products");
+      const json = await response.json();
+      setProducts(Array.isArray(json) ? json : []);
+    } catch (error) {
+      setErrors((prev) => [...prev, `Products fetch failed: ${error.message}`]);
+    } finally {
+      setLoadingProducts(false);
+    }
+  }
+
+  async function fetchOrders() {
+    try {
+      const response = await fetch("/api/orders");
+      const json = await response.json();
+
+      setOrders(Array.isArray(json) ? json : []);
+    } catch (error) {
+      setErrors((prev) => [
+        ...prev,
+        `Orders fetch failed: ${error.message}`,
+      ]);
+    }
+  }
+
+
   async function submitEmployee(event) {
     event.preventDefault();
 
@@ -357,6 +391,7 @@ function App() {
       }
       setStatusMessage("Employee deleted");
       await fetchEmployees();
+	  await fetchDevices(); // ex B: recharges aussi les devices 
     } catch (error) {
       setErrors((prev) => [
         ...prev,
@@ -391,6 +426,29 @@ function App() {
     setErrors([]);
   }
 
+  async function deleteOrder(id) {
+	const isConfirmed = window.confirm("Delete this order?");
+  	  if (!isConfirmed) return;
+
+    try {
+      const response = await fetch(`/api/orders/${id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+      	const json = await response.json();
+      	throw new Error(json.message || "Failed to delete order");
+      }
+
+      fetchOrders(); // rafraîchit la liste des commandes après suppression
+    } catch (error) {
+      setErrors((prev) => [
+        ...prev,
+        `Delete order failed: ${error.message}`,
+      ]);
+    }
+  }
+
   function beginEmployeeEdit(employee) {
     setActiveTab("employees");
     setEditingEmployeeId(employee.id);
@@ -418,6 +476,72 @@ function App() {
   function resetDeviceForm() {
     setDeviceForm(DEFAULT_DEVICE_FORM);
     setEditingDeviceId(null);
+  }
+
+
+  function addToCart(product) {
+	setCart((prev) => {
+		const prevItem = prev[product.id] || { ...product, quantity: 0 };
+		// On récupère l'article existant dans le panier, s'il n'existe pas, on crée un objet avec quantity 0
+		return {
+		  ...prev, // copie tout ce qui existait déjà dans le panier
+		  [product.id]: { ...prevItem, quantity: prevItem.quantity + 1 },
+		};
+	});
+  }
+
+  function removeFromCart(product) {
+	setCart((prev) => {
+		const prevItem = prev[product.id];
+		if (!prevItem) return prev; // rien à enlever
+
+		// On calcule la nouvelle quantité
+		const newQuantity = prevItem.quantity - 1;
+		if (newQuantity <= 0) {  // Si la quantité tombe à 0 ou moins, on supprime complètement l'article du panier
+		  const newCart = { ...prev };
+		  delete newCart[product.id];
+		  return newCart;
+		}
+		return { ...prev, [product.id]: { ...prevItem, quantity: newQuantity } };
+	});
+  }
+
+  async function createOrder() {
+    try {
+      const items = Object.values(cart);
+      if (items.length === 0) return; // rien à créer
+
+      // Calculer le total et le nombre d'articles
+      const totalAmount = items.reduce(
+        (sum, item) => sum + item.base_price * item.quantity,
+        0
+      );
+      const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+
+      // Envoyer la requête POST avec totalAmount et itemCount
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ cart, totalAmount, itemCount }),
+      });
+
+      const json = await response.json();
+
+      if (!response.ok) {
+        throw new Error(json.message || "Order failed");
+      }
+
+      setCart({}); // vider le cart après création
+      fetchOrders(); // rafraîchir la liste des commandes pour l'onglet Orders
+
+    } catch (error) {
+      setErrors((prev) => [
+        ...prev,
+        `Create order failed: ${error.message}`,
+      ]);
+    }
   }
 
   return (
@@ -461,6 +585,28 @@ function App() {
         >
           Devices
         </button>
+
+		<button // bouton catalog en plus
+		  className={
+			activeTab === "catalog" ? "tab-button active" : "tab-button"
+		  }
+		  onClick={() => setActiveTab("catalog")}
+		  type="button"
+		>
+		  Catalog
+		</button>
+
+		<button // bouton Orders en plus
+		  className={
+			activeTab === "orders" ? "tab-button active" : "tab-button"
+		  }
+		  onClick={() => setActiveTab("orders")}
+		  type="button"
+		>
+		  Orders
+		</button>
+
+
         <button
           type="button"
           onClick={() => {
@@ -758,6 +904,148 @@ function App() {
             </table>
           </section>
         ) : null}
+
+		{activeTab === "catalog" ? (// page catalog
+		
+		  <section className="panel">
+		    <h2>
+				Catalog {loadingProducts ? "(loading...)" : ""}
+			</h2>
+			
+			{/* --- Cart summary --- */}
+			<div className="cart-summary">
+			  <h3>Cart</h3>
+			  {Object.keys(cart).length === 0 ? (
+				<p>Your cart is empty</p>
+			  ) : (
+				<ul>
+				  {Object.values(cart).map((item) => (
+					<li key={item.id}>
+					  {item.name} × {item.quantity} = ${item.quantity * item.base_price}
+					</li>
+				  ))}
+				</ul>
+			  )}
+			  <p>
+			    <strong>Total: </strong> $
+			    {Object.values(cart).reduce(
+			      (sum, item) => sum + item.quantity * item.base_price,
+				  0
+			    )}
+			  </p>
+
+			  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
+			    <button
+			      type="button"
+				  onClick={createOrder}
+			  	  disabled={Object.keys(cart).length === 0}
+			    >
+				  Create order
+			    </button>
+			  </div>
+			</div>
+
+    		{/* --- Catalog table --- */}
+			<table>
+			  <thead>
+			    <tr>
+				<th>Name</th>
+				<th>Status</th>
+				<th>Price</th>
+				<th>Actions</th>
+				</tr>
+			  </thead>
+
+			  <tbody>
+				{products.map((product) => (
+				  <tr key={product.id}>
+					<td>{product.name}</td>
+					<td>{product.status}</td>
+					<td>{product.base_price}</td>
+					<td>
+                      <button
+                        type="button"
+                        onClick={() => addToCart(product)}
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFromCart(product)}
+                      >
+                        -
+                      </button>
+                    </td>
+				  </tr>
+				))}
+
+				{products.length === 0 ? (
+				  <tr>
+					<td colSpan="4">No products</td>
+				  </tr>
+				) : null}
+			  </tbody>
+		    </table>
+		  </section>
+		) : null}
+
+		{/* --- Page Orders --- */}
+		{activeTab === "orders" ? (
+		  <section className="panel">
+			<h2>Orders</h2>
+
+			{orders.length === 0 ? (
+			  <p>No orders yet.</p>
+			) : (
+			  <div>
+				{orders.map((order) => (
+				  <div key={order.id}>
+					<h3>Order #{order.id} — Total: ${order.total_amount}</h3>
+
+
+				  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "8px" }}>
+					<button
+					  type="button"
+					  onClick={() => deleteOrder(order.id)}
+					>
+					  Delete
+					</button>
+				  </div>
+
+
+					<table>
+					  <thead>
+					    <tr>
+						  <th>Product</th>
+						  <th>Quantity</th>
+						  <th>Line Total</th>
+					    </tr>
+					  </thead>
+				  	  <tbody>
+					    {order.items.map((item) => (
+						  <tr key={item.id}>
+						  <td>{item.product_name}</td>
+						  <td>{item.quantity}</td>
+						  <td>${item.line_total}</td>
+						  </tr>
+					    ))}
+
+					    {order.items.length === 0 ? (
+						  <tr>
+						    <td colSpan="3">No items</td>
+						  </tr>
+					    ) : null}
+
+					  </tbody>
+					</table>
+				  </div>
+				))}
+			  </div>
+			)}
+
+		  </section>
+		) : null}
+
       </main>
     </div>
   );

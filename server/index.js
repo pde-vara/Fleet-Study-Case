@@ -11,15 +11,15 @@ app.use(express.json());
 
 const dbPath = path.join(__dirname, "fleet.sqlite");
 const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error("Could not open sqlite database", err);
-  } else {
-    console.log("Connected to sqlite database at", dbPath);
-  }
+	if (err) {
+		console.error("Could not open sqlite database", err);
+	} else {
+		console.log("Connected to sqlite database at", dbPath);
+	}
 });
 
 db.serialize(() => {
-  db.run(`
+	db.run(`
     CREATE TABLE IF NOT EXISTS employees (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -28,7 +28,7 @@ db.serialize(() => {
     )
   `);
 
-  db.run(`
+	db.run(`
     CREATE TABLE IF NOT EXISTS devices (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -38,16 +38,53 @@ db.serialize(() => {
       FOREIGN KEY (owner_id) REFERENCES employees(id) ON DELETE SET NULL
     )
   `);
+
+	db.run(`
+	CREATE TABLE IF NOT EXISTS products (
+	  id INTEGER PRIMARY KEY AUTOINCREMENT,
+	  name TEXT NOT NULL,
+	  status TEXT DEFAULT 'active',
+	  base_price REAL NOT NULL,
+	  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+	db.run(`
+	CREATE TABLE IF NOT EXISTS orders (
+	  id INTEGER PRIMARY KEY AUTOINCREMENT,
+	  total_amount REAL NOT NULL DEFAULT 0,
+      item_count INTEGER NOT NULL DEFAULT 0,
+	  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+	)
+  `);
+
+	db.run(`
+	CREATE TABLE IF NOT EXISTS order_items (
+	  id INTEGER PRIMARY KEY AUTOINCREMENT,
+	  order_id INTEGER NOT NULL,
+	  product_id INTEGER NOT NULL,
+	  product_variant_id INTEGER DEFAULT NULL,
+      product_name TEXT NOT NULL,
+      configuration TEXT DEFAULT '',
+      sku TEXT DEFAULT '',
+      unit_price REAL NOT NULL,
+      quantity INTEGER NOT NULL,
+      line_total REAL NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(order_id) REFERENCES orders(id),
+      FOREIGN KEY(product_id) REFERENCES products(id)
+	)
+  `);
 });
 
 app.get("/api/health", (req, res) => {
-  res.json({ ok: true, timestamp: new Date().toISOString() });
+	res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
 app.get("/api/employees", (req, res) => {
-  const role = req.query.role || "";
-  const search = req.query.search || "";
-  let sql = `
+	const role = req.query.role || "";
+	const search = req.query.search || "";
+	let sql = `
     SELECT
       e.id,
       e.name,
@@ -58,178 +95,178 @@ app.get("/api/employees", (req, res) => {
     LEFT JOIN devices d ON d.owner_id = e.id
     WHERE 1 = 1
   `;
-  const params = [];
+	const params = [];
 
-  if (role) {
-    sql += " AND e.role = ?";
-    params.push(role);
-  }
+	if (role) {
+		sql += " AND e.role = ?";
+		params.push(role);
+	}
 
-  if (search) {
-    sql += " AND (LOWER(e.name) LIKE ? OR LOWER(e.role) LIKE ?)";
-    params.push(`%${search.toLowerCase()}%`);
-    params.push(`%${search.toLowerCase()}%`);
-  }
+	if (search) {
+		sql += " AND (LOWER(e.name) LIKE ? OR LOWER(e.role) LIKE ?)";
+		params.push(`%${search.toLowerCase()}%`);
+		params.push(`%${search.toLowerCase()}%`);
+	}
 
-  sql += " GROUP BY e.id ORDER BY e.id DESC";
+	sql += " GROUP BY e.id ORDER BY e.id DESC";
 
-  db.all(sql, params, (err, rows) => {
-    if (err) {
-      return res
-        .status(500)
-        .json({ message: "Failed to fetch employees", detail: err.message });
-    }
-    res.json(rows);
-  });
+	db.all(sql, params, (err, rows) => {
+		if (err) {
+			return res
+				.status(500)
+				.json({ message: "Failed to fetch employees", detail: err.message });
+		}
+		res.json(rows);
+	});
 });
 
 app.get("/api/employees/:id", (req, res) => {
-  const employeeId = Number(req.params.id);
-  if (!employeeId) {
-    return res.status(400).json({ message: "Invalid employee id" });
-  }
+	const employeeId = Number(req.params.id);
+	if (!employeeId) {
+		return res.status(400).json({ message: "Invalid employee id" });
+	}
 
-  db.get(
-    "SELECT id, name, role, created_at FROM employees WHERE id = ?",
-    [employeeId],
-    (err, row) => {
-      if (err) {
-        return res
-          .status(500)
-          .json({ message: "Failed to fetch employee", detail: err.message });
-      }
-      if (!row) {
-        return res.status(404).json({ message: "Employee not found" });
-      }
-      return res.json(row);
-    },
-  );
+	db.get(
+		"SELECT id, name, role, created_at FROM employees WHERE id = ?",
+		[employeeId],
+		(err, row) => {
+			if (err) {
+				return res
+					.status(500)
+					.json({ message: "Failed to fetch employee", detail: err.message });
+			}
+			if (!row) {
+				return res.status(404).json({ message: "Employee not found" });
+			}
+			return res.json(row);
+		},
+	);
 });
 
 app.post("/api/employees", (req, res) => {
-  const payload = req.body || {};
-  const name = (payload.name || "").toString().trim();
-  const role = (payload.role || "").toString().trim();
+	const payload = req.body || {};
+	const name = (payload.name || "").toString().trim();
+	const role = (payload.role || "").toString().trim();
 
-  if (!name || !role) {
-    return res.status(400).json({ message: "Both name and role are required" });
-  }
+	if (!name || !role) {
+		return res.status(400).json({ message: "Both name and role are required" });
+	}
 
-  db.run(
-    "INSERT INTO employees (name, role) VALUES (?, ?)",
-    [name, role],
-    function onInsert(err) {
-      if (err) {
-        return res
-          .status(500)
-          .json({ message: "Failed to create employee", detail: err.message });
-      }
+	db.run(
+		"INSERT INTO employees (name, role) VALUES (?, ?)",
+		[name, role],
+		function onInsert(err) {
+			if (err) {
+				return res
+					.status(500)
+					.json({ message: "Failed to create employee", detail: err.message });
+			}
 
-      db.get(
-        "SELECT id, name, role, created_at FROM employees WHERE id = ?",
-        [this.lastID],
-        (fetchErr, row) => {
-          if (fetchErr) {
-            return res
-              .status(500)
-              .json({ message: "Created employee but failed to fetch it" });
-          }
-          res.status(201).json(row);
-        },
-      );
-    },
-  );
+			db.get(
+				"SELECT id, name, role, created_at FROM employees WHERE id = ?",
+				[this.lastID],
+				(fetchErr, row) => {
+					if (fetchErr) {
+						return res
+							.status(500)
+							.json({ message: "Created employee but failed to fetch it" });
+					}
+					res.status(201).json(row);
+				},
+			);
+		},
+	);
 });
 
 app.put("/api/employees/:id", (req, res) => {
-  const employeeId = Number(req.params.id);
-  const payload = req.body || {};
-  const name = (payload.name || "").toString().trim();
-  const role = (payload.role || "").toString().trim();
+	const employeeId = Number(req.params.id);
+	const payload = req.body || {};
+	const name = (payload.name || "").toString().trim();
+	const role = (payload.role || "").toString().trim();
 
-  if (!employeeId) {
-    return res.status(400).json({ message: "Invalid employee id" });
-  }
-  if (!name || !role) {
-    return res.status(400).json({ message: "Both name and role are required" });
-  }
+	if (!employeeId) {
+		return res.status(400).json({ message: "Invalid employee id" });
+	}
+	if (!name || !role) {
+		return res.status(400).json({ message: "Both name and role are required" });
+	}
 
-  db.run(
-    "UPDATE employees SET name = ?, role = ? WHERE id = ?",
-    [name, role, employeeId],
-    function onUpdate(err) {
-      if (err) {
-        return res
-          .status(500)
-          .json({ message: "Failed to update employee", detail: err.message });
-      }
+	db.run(
+		"UPDATE employees SET name = ?, role = ? WHERE id = ?",
+		[name, role, employeeId],
+		function onUpdate(err) {
+			if (err) {
+				return res
+					.status(500)
+					.json({ message: "Failed to update employee", detail: err.message });
+			}
 
-      if (this.changes === 0) {
-        return res.status(404).json({ message: "Employee not found" });
-      }
+			if (this.changes === 0) {
+				return res.status(404).json({ message: "Employee not found" });
+			}
 
-      db.get(
-        "SELECT id, name, role, created_at FROM employees WHERE id = ?",
-        [employeeId],
-        (fetchErr, row) => {
-          if (fetchErr) {
-            return res
-              .status(500)
-              .json({ message: "Employee updated but fetch failed" });
-          }
-          res.json(row);
-        },
-      );
-    },
-  );
+			db.get(
+				"SELECT id, name, role, created_at FROM employees WHERE id = ?",
+				[employeeId],
+				(fetchErr, row) => {
+					if (fetchErr) {
+						return res
+							.status(500)
+							.json({ message: "Employee updated but fetch failed" });
+					}
+					res.json(row);
+				},
+			);
+		},
+	);
 });
 
 app.delete("/api/employees/:id", (req, res) => {
-  const employeeId = Number(req.params.id);
-  if (!employeeId) {
-    return res.status(400).json({ message: "Invalid employee id" });
-  }
+	const employeeId = Number(req.params.id);
+	if (!employeeId) {
+		return res.status(400).json({ message: "Invalid employee id" });
+	}
 
-  db.serialize(() => {
-    db.run(
-      "UPDATE devices SET owner_id = NULL WHERE owner_id = ?",
-      [employeeId],
-      (unassignErr) => {
-        if (unassignErr) {
-          return res
-            .status(500)
-            .json({ message: "Failed to unassign employee devices" });
-        }
+	db.serialize(() => {
+		db.run(
+			"UPDATE devices SET owner_id = NULL WHERE owner_id = ?",
+			[employeeId],
+			(unassignErr) => {
+				if (unassignErr) {
+					return res
+						.status(500)
+						.json({ message: "Failed to unassign employee devices" });
+				}
 
-        db.run(
-          "DELETE FROM employees WHERE id = ?",
-          [employeeId],
-          function onDelete(err) {
-            if (err) {
-              return res.status(500).json({
-                message: "Failed to delete employee",
-                detail: err.message,
-              });
-            }
+				db.run(
+					"DELETE FROM employees WHERE id = ?",
+					[employeeId],
+					function onDelete(err) {
+						if (err) {
+							return res.status(500).json({
+								message: "Failed to delete employee",
+								detail: err.message,
+							});
+						}
 
-            if (this.changes === 0) {
-              return res.status(404).json({ message: "Employee not found" });
-            }
+						if (this.changes === 0) {
+							return res.status(404).json({ message: "Employee not found" });
+						}
 
-            res.json({ success: true });
-          },
-        );
-      },
-    );
-  });
+						res.json({ success: true });
+					},
+				);
+			},
+		);
+	});
 });
 
 app.get("/api/devices", (req, res) => {
-  const type = req.query.type || "";
-  const ownerId = req.query.ownerId || "";
-  const search = req.query.search || "";
+	const type = req.query.type || "";
+	const ownerId = req.query.ownerId || "";
+	const search = req.query.search || "";
 
-  let sql = `
+	let sql = `
     SELECT
       d.id,
       d.name,
@@ -239,59 +276,59 @@ app.get("/api/devices", (req, res) => {
     FROM devices d
     WHERE 1 = 1
   `;
-  const params = [];
+	const params = [];
 
-  if (type) {
-    sql += " AND d.type = ?";
-    params.push(type);
-  }
+	if (type) {
+		sql += " AND d.type = ?";
+		params.push(type);
+	}
 
-  if (ownerId) {
-    sql += " AND d.owner_id = ?";
-    params.push(ownerId);
-  }
+	if (ownerId) {
+		sql += " AND d.owner_id = ?";
+		params.push(ownerId);
+	}
 
-  if (search) {
-    sql += " AND (LOWER(d.name) LIKE ? OR LOWER(d.type) LIKE ?)";
-    params.push(`%${search.toLowerCase()}%`);
-    params.push(`%${search.toLowerCase()}%`);
-  }
+	if (search) {
+		sql += " AND (LOWER(d.name) LIKE ? OR LOWER(d.type) LIKE ?)";
+		params.push(`%${search.toLowerCase()}%`);
+		params.push(`%${search.toLowerCase()}%`);
+	}
 
-  sql += " ORDER BY d.id DESC";
+	sql += " ORDER BY d.id DESC";
 
-  db.all(sql, params, (err, rows) => {
-    if (err) {
-      return res
-        .status(500)
-        .json({ message: "Failed to fetch devices", detail: err.message });
-    }
-    res.json(rows);
-  });
+	db.all(sql, params, (err, rows) => {
+		if (err) {
+			return res
+				.status(500)
+				.json({ message: "Failed to fetch devices", detail: err.message });
+		}
+		res.json(rows);
+	});
 });
 
 app.post("/api/devices", (req, res) => {
-  const payload = req.body || {};
-  const name = (payload.name || "").toString().trim();
-  const type = (payload.type || "").toString().trim();
-  const ownerId = payload.ownerId ? Number(payload.ownerId) : null;
+	const payload = req.body || {};
+	const name = (payload.name || "").toString().trim();
+	const type = (payload.type || "").toString().trim();
+	const ownerId = payload.ownerId ? Number(payload.ownerId) : null;
 
-  if (!name || !type) {
-    return res.status(400).json({ message: "Both name and type are required" });
-  }
+	if (!name || !type) {
+		return res.status(400).json({ message: "Both name and type are required" });
+	}
 
-  const insertRecord = () => {
-    db.run(
-      "INSERT INTO devices (name, type, owner_id) VALUES (?, ?, ?)",
-      [name, type, ownerId],
-      function onInsert(err) {
-        if (err) {
-          return res
-            .status(500)
-            .json({ message: "Failed to create device", detail: err.message });
-        }
+	const insertRecord = () => {
+		db.run(
+			"INSERT INTO devices (name, type, owner_id) VALUES (?, ?, ?)",
+			[name, type, ownerId],
+			function onInsert(err) {
+				if (err) {
+					return res
+						.status(500)
+						.json({ message: "Failed to create device", detail: err.message });
+				}
 
-        db.get(
-          `
+				db.get(
+					`
           SELECT
             d.id,
             d.name,
@@ -303,75 +340,75 @@ app.post("/api/devices", (req, res) => {
           LEFT JOIN employees e ON e.id = d.owner_id
           WHERE d.id = ?
           `,
-          [this.lastID],
-          (fetchErr, row) => {
-            if (fetchErr) {
-              return res
-                .status(500)
-                .json({ message: "Created device but failed to fetch it" });
-            }
-            res.status(201).json(row);
-          },
-        );
-      },
-    );
-  };
+					[this.lastID],
+					(fetchErr, row) => {
+						if (fetchErr) {
+							return res
+								.status(500)
+								.json({ message: "Created device but failed to fetch it" });
+						}
+						res.status(201).json(row);
+					},
+				);
+			},
+		);
+	};
 
-  if (!ownerId) {
-    return insertRecord();
-  }
+	if (!ownerId) {
+		return insertRecord();
+	}
 
-  db.get(
-    "SELECT id FROM employees WHERE id = ?",
-    [ownerId],
-    (ownerErr, ownerRow) => {
-      if (ownerErr) {
-        return res.status(500).json({
-          message: "Failed to validate owner",
-          detail: ownerErr.message,
-        });
-      }
-      if (!ownerRow) {
-        return res
-          .status(400)
-          .json({ message: "Owner employee does not exist" });
-      }
-      insertRecord();
-    },
-  );
+	db.get(
+		"SELECT id FROM employees WHERE id = ?",
+		[ownerId],
+		(ownerErr, ownerRow) => {
+			if (ownerErr) {
+				return res.status(500).json({
+					message: "Failed to validate owner",
+					detail: ownerErr.message,
+				});
+			}
+			if (!ownerRow) {
+				return res
+					.status(400)
+					.json({ message: "Owner employee does not exist" });
+			}
+			insertRecord();
+		},
+	);
 });
 
 app.put("/api/devices/:id", (req, res) => {
-  const deviceId = Number(req.params.id);
-  const payload = req.body || {};
-  const name = (payload.name || "").toString().trim();
-  const type = (payload.type || "").toString().trim();
-  const ownerId = payload.ownerId ? Number(payload.ownerId) : null;
+	const deviceId = Number(req.params.id);
+	const payload = req.body || {};
+	const name = (payload.name || "").toString().trim();
+	const type = (payload.type || "").toString().trim();
+	const ownerId = payload.ownerId ? Number(payload.ownerId) : null;
 
-  if (!deviceId) {
-    return res.status(400).json({ message: "Invalid device id" });
-  }
-  if (!name || !type) {
-    return res.status(400).json({ message: "Both name and type are required" });
-  }
+	if (!deviceId) {
+		return res.status(400).json({ message: "Invalid device id" });
+	}
+	if (!name || !type) {
+		return res.status(400).json({ message: "Both name and type are required" });
+	}
 
-  const updateRecord = () => {
-    db.run(
-      "UPDATE devices SET name = ?, type = ?, owner_id = ? WHERE id = ?",
-      [name, type, ownerId, deviceId],
-      function onUpdate(err) {
-        if (err) {
-          return res
-            .status(500)
-            .json({ message: "Failed to update device", detail: err.message });
-        }
+	const updateRecord = () => {
+		db.run(
+			"UPDATE devices SET name = ?, type = ?, owner_id = ? WHERE id = ?",
+			[name, type, ownerId, deviceId],
+			function onUpdate(err) {
+				if (err) {
+					return res
+						.status(500)
+						.json({ message: "Failed to update device", detail: err.message });
+				}
 
-        if (this.changes === 0) {
-          return res.status(404).json({ message: "Device not found" });
-        }
+				if (this.changes === 0) {
+					return res.status(404).json({ message: "Device not found" });
+				}
 
-        db.get(
-          `
+				db.get(
+					`
           SELECT
             d.id,
             d.name,
@@ -383,67 +420,187 @@ app.put("/api/devices/:id", (req, res) => {
           LEFT JOIN employees e ON e.id = d.owner_id
           WHERE d.id = ?
           `,
-          [deviceId],
-          (fetchErr, row) => {
-            if (fetchErr) {
-              return res
-                .status(500)
-                .json({ message: "Device updated but fetch failed" });
-            }
-            res.json(row);
-          },
-        );
-      },
-    );
-  };
+					[deviceId],
+					(fetchErr, row) => {
+						if (fetchErr) {
+							return res
+								.status(500)
+								.json({ message: "Device updated but fetch failed" });
+						}
+						res.json(row);
+					},
+				);
+			},
+		);
+	};
 
-  if (!ownerId) {
-    return updateRecord();
-  }
+	if (!ownerId) {
+		return updateRecord();
+	}
 
-  db.get(
-    "SELECT id FROM employees WHERE id = ?",
-    [ownerId],
-    (ownerErr, ownerRow) => {
-      if (ownerErr) {
-        return res.status(500).json({
-          message: "Failed to validate owner",
-          detail: ownerErr.message,
-        });
-      }
-      if (!ownerRow) {
-        return res
-          .status(400)
-          .json({ message: "Owner employee does not exist" });
-      }
-      updateRecord();
-    },
-  );
+	db.get(
+		"SELECT id FROM employees WHERE id = ?",
+		[ownerId],
+		(ownerErr, ownerRow) => {
+			if (ownerErr) {
+				return res.status(500).json({
+					message: "Failed to validate owner",
+					detail: ownerErr.message,
+				});
+			}
+			if (!ownerRow) {
+				return res
+					.status(400)
+					.json({ message: "Owner employee does not exist" });
+			}
+			updateRecord();
+		},
+	);
 });
 
 app.delete("/api/devices/:id", (req, res) => {
-  const deviceId = Number(req.params.id);
-  if (!deviceId) {
-    return res.status(400).json({ message: "Invalid device id" });
-  }
+	const deviceId = Number(req.params.id);
+	if (!deviceId) {
+		return res.status(400).json({ message: "Invalid device id" });
+	}
 
-  db.run(
-    "DELETE FROM devices WHERE id = ?",
-    [deviceId],
-    function onDelete(err) {
-      if (err) {
-        return res
-          .status(500)
-          .json({ message: "Failed to delete device", detail: err.message });
-      }
-      if (this.changes === 0) {
-        return res.status(404).json({ message: "Device not found" });
-      }
-      res.json({ success: true });
-    },
-  );
+	db.run(
+		"DELETE FROM devices WHERE id = ?",
+		[deviceId],
+		function onDelete(err) {
+			if (err) {
+				return res
+					.status(500)
+					.json({ message: "Failed to delete device", detail: err.message });
+			}
+			if (this.changes === 0) {
+				return res.status(404).json({ message: "Device not found" });
+			}
+			res.json({ success: true });
+		},
+	);
 });
 
+// GET /api/products: liste tous les produits
+app.get("/api/products", (req, res) => {
+	db.all("SELECT * FROM products ORDER BY id DESC", [], (err, rows) => {
+		if (err) {
+			return res
+				.status(500)
+				.json({ message: "Failed to fetch products", detail: err.message });
+		}
+		res.json(rows);
+	});
+});
+
+// GET /api/orders: liste toutes les commandes avec leurs items
+app.get("/api/orders", (req, res) => {
+	db.all("SELECT * FROM orders ORDER BY id DESC", [], (err, orders) => {
+		if (err) return res.status(500).json({ message: err.message });
+
+		// pour chaque order, on récupère ses items
+		Promise.all(
+			orders.map(
+				(order) =>
+					new Promise((resolve, reject) => {
+						db.all(
+							`
+							SELECT *
+							FROM order_items
+							WHERE order_id = ?
+							ORDER BY id ASC
+							`,
+							[order.id],
+							(err, items) => {
+								if (err) reject(err);
+								else resolve({ ...order, items });
+							}
+						);
+					})
+			)
+		)
+			.then((ordersWithItems) => res.json(ordersWithItems))
+			.catch((err) =>
+				res.status(500).json({ message: "Failed to fetch order items", detail: err.message })
+			);
+	});
+});
+
+// POST /api/orders: crée une commande
+app.post("/api/orders", (req, res) => {
+	const { cart } = req.body; // cart = { productId: { ...product, quantity } }
+
+	if (!cart || Object.keys(cart).length === 0) {
+		return res.status(400).json({ message: "Cart is empty" });
+	}
+
+	const items = Object.values(cart);
+	const totalAmount = items.reduce((sum, item) => sum + item.base_price * item.quantity, 0);
+	const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+
+	db.serialize(() => {
+	  db.run(
+		"INSERT INTO orders (total_amount, item_count, created_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+		[totalAmount, itemCount],
+		function (err) {
+		  if (err) return res.status(500).json({ message: err.message });
+
+		  const orderId = this.lastID;
+
+		  const stmt = db.prepare(
+			`INSERT INTO order_items 
+				(order_id, product_id, product_variant_id, product_name, configuration, sku, unit_price, quantity, line_total) 
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			);
+	
+			try {
+					items.forEach((item) => {
+						stmt.run(
+							orderId,
+							item.id,
+							item.variantId != null ? item.variantId : null,
+							item.name || "",
+							item.configuration || "",
+							item.sku || "",
+							item.base_price || 0,
+							item.quantity || 0,
+							(item.base_price || 0) * (item.quantity || 0)
+						);
+					});
+				} catch (e) {
+					console.error("Error inserting order items:", e);
+					return res.status(500).json({ message: e.message });
+				}
+
+				stmt.finalize((err) => {
+					if (err) {
+						console.error("Finalize failed:", err);
+						return res.status(500).json({ message: err.message });
+					}
+					res.status(201).json({ orderId, message: "Order created" });
+				});
+			}
+		);
+	});
+});
+
+app.delete("/api/orders/:id", (req, res) => {
+  const id = req.params.id;
+
+  db.serialize(() => {
+    db.run("DELETE FROM order_items WHERE order_id = ?", [id]);
+    db.run("DELETE FROM orders WHERE id = ?", [id], function (err) {
+      if (err) {
+        return res.status(500).json({ message: err.message });
+      }
+
+      res.json({ message: "Order deleted" });
+    });
+  });
+});
+
+
+
 app.listen(PORT, () => {
-  console.log(`API running on http://localhost:${PORT}`);
+	console.log(`API running on http://localhost:${PORT}`);
 });
